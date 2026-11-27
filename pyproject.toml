@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-tts-plugin"
+version = "0.1.0"
+description = "A Python plugin that lets any AI (or human) generate TTS mp3s and dub mp4 videos. Ships a CLI, a Python API, and an MCP server."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Nikoiscolikockop" }]
+keywords = ["tts", "text-to-speech", "mcp", "ai", "ffmpeg", "mp4", "mp3"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "edge-tts>=6.1.0",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0.0"]
+dev = ["pytest"]
+
+[project.scripts]
+aitts = "ai_tts.cli:main"
+aitts-mcp = "ai_tts.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
