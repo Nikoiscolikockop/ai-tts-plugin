@@ -7,4 +7,4 @@ build/
 venv/
 *.mp3
 *.mp4
-tts.*
+*.wav

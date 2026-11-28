@@ -1,22 +1,20 @@
-# ai-tts-plugin
+# VSL — the Voice Script Language
 
-**A Python plugin that lets any AI (or human) do text-to-speech.**
+**A complete text-to-speech system written from scratch, plus a scripting
+language for making voices. Any AI can write a `.vsl` script or Python code
+and generate speech.**
 
-Two jobs, one package:
+- **No pretrained models. No downloads. No cloud. No API keys.**
+- Speech is synthesized by a hand-built formant synthesizer (source–filter
+  synthesis with numpy), driven by hand-written English letter-to-sound rules
+  and an exception dictionary. Every rule and every formant target in this
+  repo was typed by a human — nothing is learned or downloaded.
+- `ffmpeg` (optional) is used only to convert files or mux audio into mp4.
+  It never touches synthesis.
 
-1. **Text → TTS mp3** — speak any text into an mp3 file.
-2. **Text + mp4 → narrated mp4** — generate TTS audio and dub it into a video.
-
-No API keys, no cloud sign-up: it uses Microsoft Edge neural voices via
-[`edge-tts`](https://github.com/rany2/edge-tts) (free) and `ffmpeg` for video muxing.
-
-It ships three interfaces so *any* AI can drive it:
-
-| Interface | Who uses it |
-|---|---|
-| **Python API** (`ai_tts`) — *primary* | AI writes Python code, runs it, and gets an mp3 or a narrated mp4 |
-| **CLI** (`aitts`) | Any agent that can run shell commands |
-| **MCP server** (`aitts-mcp`) | AI assistants with tool/MCP support (Claude, Cursor, ZCode, …) |
+The result is classic, intelligible synthetic speech — think vintage
+synthesizer voice, not a neural narrator. The whole engine is ~1000 lines of
+readable Python you can learn from and extend.
 
 ---
 
@@ -24,132 +22,101 @@ It ships three interfaces so *any* AI can drive it:
 
 ```bash
 pip install git+https://github.com/Nikoiscolikockop/ai-tts-plugin.git
+# ffmpeg is only needed for .mp3 output and .mp4 dubbing:
+#   winget install ffmpeg  /  brew install ffmpeg  /  apt install ffmpeg
 ```
 
-Requirements: **Python 3.9+** and **ffmpeg** on PATH (only needed for mp4 dubbing).
+## The language
+
+A VSL script defines voices, then speaks with them:
+
+```vsl
+# demo.vsl
+voice narrator:
+    pitch 115        # Hz (0 = timbre default)
+    speed 1.0        # 1.0 = normal
+    volume 1.0
+    timbre male      # male | female | neutral | child | deep
+
+voice announcer:
+    timbre female
+    pitch 200
+
+say intro.wav:                # synthesize to a wav file
+    narrator: Hello world. This speech was synthesized entirely from scratch.
+    [pause 0.4]               # half-second silence
+    announcer: No models. No downloads. Just math.
+
+say promo.mp3 with narrator:  # .mp3/.mp4 outputs use ffmpeg for the container
+    Welcome to the show!
+
+dub narrated.mp4 from input.mp4 with narrator:
+    This whole video scene is now narrated.
+```
+
+Run it:
 
 ```bash
-# Windows
-winget install ffmpeg
-# macOS
-brew install ffmpeg
-# Debian/Ubuntu
-sudo apt install ffmpeg
+vsl run demo.vsl
 ```
 
-For the MCP server: `pip install "ai-tts-plugin[mcp]"`.
+### Language rules
 
----
+- `voice NAME:` block defines a voice. Settings: `pitch` (Hz), `speed`,
+  `volume`, `timbre` (`male`, `female`, `neutral`, `child`, `deep`).
+- `say OUTPUT [with VOICE]:` speaks to an audio file (`.wav` native, `.mp3`
+  and others via ffmpeg). Each following indented line is one utterance.
+- `dub OUTPUT from VIDEO [with VOICE]:` replaces a video's audio track with
+  the synthesized speech.
+- Prefix a line with a voice name to switch speakers: `announcer: Good evening!`
+- `[pause 0.5]` inserts silence. `#` starts a comment. Text may be quoted or plain.
 
-## Usage
-
-### Python API (primary — for AI writing and running code)
-
-One function does everything; the output file decides the behavior:
+## Python API (for AI-written code)
 
 ```python
-from ai_tts import generate
+from vsl import run_script, synth_text, write_wav, VoiceConfig
 
-# Just generate a TTS mp3
-generate("Hello world, this is an AI speaking.", "hello.mp3")
+# Run a whole script
+run_script("demo.vsl")
 
-# Add TTS narration to an mp4 (writes a new video with the TTS audio track)
-generate("This is the narration for my video.", "output.mp4", video_path="input.mp4")
+# Or synthesize directly
+cfg = VoiceConfig(pitch=200, speed=1.05, timbre="female")
+audio = synth_text("Hello from pure Python!", cfg)   # numpy array in [-1, 1]
+write_wav("hello.wav", audio)
 
-# Mix narration over the existing audio instead of replacing it
-generate("Now with narration.", "output.mp4", video_path="input.mp4",
-         keep_original_audio=True)
-
-# Other knobs
-generate("Faster speech here.", "fast.mp3", voice="en-US-GuyNeural", rate="+20%")
+# Lower-level pieces are importable too:
+from vsl import word_to_phones   # hand-written letter-to-sound rules
+word_to_phones("hello")          # ['HH', 'EH', 'L', 'OW']
 ```
 
-More explicit equivalents also exist:
-
-```python
-from ai_tts import tts_to_mp3, dub_video, list_voices
-
-tts_to_mp3("Welcome to my channel!", "intro.mp3")
-dub_video("Here is what you are about to see.", "clip.mp4", "clip_narrated.mp4")
-voices = list_voices("en")   # pick a voice programmatically
-```
-
-See [examples/ai_generated_tts.py](examples/ai_generated_tts.py).
-
-### CLI (for shell-capable AI agents)
+## CLI
 
 ```bash
-# 1. Plain TTS mp3
-aitts say "Hello world, this is an AI speaking." hello.mp3
-
-# 2. TTS from a text file, different voice, faster
-aitts say --text-file script.txt --voice en-US-GuyNeural --rate "+15%" narration.mp3
-
-# 3. Dub an mp4: replaces the original audio with TTS narration
-aitts dub input.mp4 "This is the narration for my video." output.mp4
-
-# 4. Mix TTS over the original audio instead of replacing it
-aitts dub --keep-audio input.mp4 "Now with narration." output.mp4
-
-# 5. List available voices
-aitts voices
+vsl run script.vsl                                   # run a script
+vsl say "Hello world." -o out.wav --timbre female    # quick one-liner
 ```
 
-### Python API (for AI writing code)
+## How it works (the whole engine, no models)
 
-```python
-from ai_tts import tts_to_mp3, dub_video, list_voices
+1. **G2P** (`src/vsl/g2p.py`) — an ordered letter-to-sound rule table
+   (~100 hand-written English rules) plus an exception dictionary for
+   irregular words (*the, said, thought, …*). "hello" → `HH EH L OW`.
+2. **Phonemes** (`src/vsl/phonemes.py`) — every speech sound is defined by
+   hand as formant targets (F1/F2/F3 in Hz), duration, and source type
+   (glottal pulse vs noise). Vowels, diphthongs, nasals, stops, fricatives.
+3. **Synthesis** (`src/vsl/synth.py`) — a glottal pulse train (with jitter)
+   or filtered noise excites three two-pole resonators. Formant targets glide
+   between phones for coarticulation. Sentence prosody adds declination,
+   question rises, and punctuation pauses.
+4. **VSL interpreter** (`src/vsl/language.py`) — parses scripts, manages
+   voices, renders segments, and writes files (wav directly; mp3/mp4 via ffmpeg).
 
-# mp3
-tts_to_mp3("Welcome to my channel!", "intro.mp3")
+## Extending
 
-# narrated mp4
-dub_video("Here is what you are about to see.", "clip.mp4", "clip_narrated.mp4")
-
-# pick a voice
-voices = list_voices("en")
-print(voices[0])
-```
-
-### MCP server (for tool-using AI assistants)
-
-Add to your assistant's MCP config:
-
-```json
-{
-  "mcpServers": {
-    "ai-tts": {
-      "command": "aitts-mcp"
-    }
-  }
-}
-```
-
-The AI then gets tools `tts_say`, `tts_dub_video`, and `tts_list_voices` it can
-call directly.
-
----
-
-## Popular voices
-
-| Voice | Style |
-|---|---|
-| `en-US-AriaNeural` | US English, female (default) |
-| `en-US-GuyNeural` | US English, male |
-| `en-GB-SoniaNeural` | UK English, female |
-| `de-DE-KatjaNeural` | German, female |
-| `es-ES-ElviraNeural` | Spanish, female |
-| `fr-FR-DeniseNeural` | French, female |
-
-Full list: `aitts voices`.
-
----
-
-## Error model (for agent integrations)
-
-- Exit code `0` — success, prints `audio: <path>` or `video: <path>`.
-- Exit code `1` — operation failed (`error: ...` on stderr).
-- Exit code `2` — bad input (e.g. empty text).
+- Add words to the exception dictionary for instant pronunciation fixes.
+- Add or retune phoneme formant targets in `phonemes.py`.
+- Add timbres (any formant scale + pitch) — `child` and `deep` are just presets.
+- New syntax in `language.py` — e.g. loops, timing, multiple outputs.
 
 ## License
 

@@ -1,0 +1,26 @@
+# VSL demo script — run with:  vsl run examples/demo.vsl
+
+voice narrator:
+    pitch 115
+    speed 1.0
+    timbre male
+
+voice announcer:
+    pitch 200
+    speed 1.05
+    timbre female
+
+voice giant:
+    pitch 70
+    speed 0.85
+    timbre deep
+
+say demo_intro.wav:
+    narrator: Hello world. This speech was synthesized entirely from scratch.
+    [pause 0.4]
+    announcer: No models. No downloads. Just math.
+    [pause 0.4]
+    giant: I am a very deep voice.
+
+say demo_question.wav with announcer:
+    Can you believe it works?
